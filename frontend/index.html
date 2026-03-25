@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Epoch AI Support</title>
+<meta charset="UTF-8"> <!-- Added this line for emojis -->
+<style>
+body {
+    margin: 0;
+    font-family: Arial, sans-serif;
+    background: #343541;
+    color: white;
+}
+
+#chat {
+    height: 85vh;
+    overflow-y: auto;
+    padding: 20px;
+}
+
+.msg {
+    display: flex;
+    align-items: flex-start;
+    margin: 10px 0;
+    padding: 10px;
+    border-radius: 8px;
+    max-width: 70%;
+    word-break: break-word;
+}
+
+.user {
+    background: #0b93f6;
+    margin-left: auto;
+    justify-content: flex-end;
+}
+
+.ai {
+    background: #444654;
+    justify-content: flex-start;
+}
+
+.avatar {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: #777;
+    color: white;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: bold;
+    margin-right: 10px;
+}
+
+.user .avatar {
+    background: #0b93f6;
+    margin-left: 10px;
+    margin-right: 0;
+}
+
+#input-area {
+    display: flex;
+    padding: 10px;
+    background: #202123;
+}
+
+input[type="text"] {
+    flex: 1;
+    padding: 10px;
+    border-radius: 5px;
+    border: none;
+    outline: none;
+}
+
+button {
+    margin-left: 5px;
+    padding: 10px;
+    border: none;
+    border-radius: 5px;
+    cursor: pointer;
+    background: #19c37d;
+    color: white;
+}
+</style>
+</head>
+<body>
+
+<div id="chat"></div>
+
+<div id="input-area">
+    <input type="text" id="input" placeholder="Ask Epoch..." />
+    <button onclick="send()">Send</button>
+    <button onclick="toggleVoice()">Voice</button>
+    <button onclick="startVoice()">Mic</button>
+    <input type="file" id="fileInput" />
+</div>
+
+<script>
+let voiceOn = false;
+let recognition;
+
+// ---------------- WELCOME ----------------
+window.onload = function() {
+    let welcomeMsg = "Hi 👋, my name is Epoch. I am here to help you with your orders, refunds, and queries.";
+    let msgEl = add(welcomeMsg, "ai");
+    if (voiceOn) speak(welcomeMsg); // Speak automatically if voice enabled
+};
+
+// ---------------- ENTER KEY ----------------
+document.getElementById("input").addEventListener("keypress", function(e) {
+    if (e.key === "Enter") send();
+});
+
+// ---------------- ADD MESSAGE ----------------
+function add(text, type) {
+    let msg = document.createElement("div");
+    msg.className = "msg " + type;
+
+    let avatar = document.createElement("div");
+    avatar.className = "avatar";
+    avatar.innerText = type === "user" ? "U" : "E";
+
+    let bubble = document.createElement("div");
+    bubble.className = "bubble";
+    bubble.innerText = text;
+
+    if(type === "user") {
+        msg.appendChild(bubble);
+        msg.appendChild(avatar);
+    } else {
+        msg.appendChild(avatar);
+        msg.appendChild(bubble);
+    }
+
+    document.getElementById("chat").appendChild(msg);
+    document.getElementById("chat").scrollTop = document.getElementById("chat").scrollHeight;
+    return bubble;
+}
+
+// ---------------- SEND MESSAGE ----------------
+async function send() {
+    let inputEl = document.getElementById("input");
+    let q = inputEl.value.trim();
+    if (!q) return;
+
+    add(q, "user");
+    inputEl.value = "";
+
+    let typing = add("Typing...", "ai");
+
+    try {
+        let res = await fetch("http://127.0.0.1:8000/chat", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({ question: q })
+        });
+
+        let data = await res.json();
+        typing.innerText = data.response;
+
+        if(voiceOn) speak(data.response);
+    } catch {
+        typing.innerText = "❌ Server error";
+    }
+}
+
+// ---------------- VOICE TOGGLE ----------------
+function toggleVoice() {
+    voiceOn = !voiceOn;
+    add(voiceOn ? "Voice enabled" : "Voice disabled", "ai");
+}
+
+// ---------------- VOICE INPUT ----------------
+function startVoice() {
+    if (!('webkitSpeechRecognition' in window || 'SpeechRecognition' in window)) {
+        alert("Your browser does not support Speech Recognition");
+        return;
+    }
+
+    recognition = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
+    recognition.lang = "en-US";
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+
+    add("Listening...", "ai");
+    recognition.start();
+
+    recognition.onresult = function(e) {
+        let transcript = e.results[0][0].transcript;
+        document.getElementById("input").value = transcript;
+        send();
+    }
+
+    recognition.onerror = function(e) {
+        add("Error: " + e.error, "ai");
+    }
+}
+
+// ---------------- VOICE OUTPUT ----------------
+function speak(text) {
+    window.speechSynthesis.cancel(); // Stop previous speech
+    let speech = new SpeechSynthesisUtterance(text);
+    speech.lang = "en-US";
+    window.speechSynthesis.speak(speech);
+}
+
+// ---------------- STOP VOICE OUTPUT ON CLICK ----------------
+document.body.addEventListener("click", function(e) {
+    if (window.speechSynthesis.speaking) {
+        window.speechSynthesis.cancel();
+        add("🔇 Voice output stopped", "ai");
+    }
+});
+
+// ---------------- IMAGE UPLOAD ----------------
+document.getElementById("fileInput").addEventListener("change", async function() {
+    let file = this.files[0];
+    add("📎 Image uploaded", "user");
+    let typing = add("Analyzing image...", "ai");
+
+    let form = new FormData();
+    form.append("file", file);
+
+    try {
+        let res = await fetch("http://127.0.0.1:8000/analyze-image", {
+            method: "POST",
+            body: form
+        });
+        let data = await res.json();
+        typing.innerText = data.response;
+        if(voiceOn) speak(data.response);
+    } catch {
+        typing.innerText = "❌ Image processing failed";
+    }
+});
+</script>
+
+</body>
+</html>
